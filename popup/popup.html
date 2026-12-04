@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<link rel="stylesheet" href="../popup/popup.css" />
+		<title>Dark Pattern Detector</title>
+	</head>
+
+	<body>
+		<main>
+			<h1>Dark Pattern Detector</h1>
+			<p class="description">現在開いているページをチェックします。</p>
+			<button id="checkButton">ページをチェック</button>
+			<p id="status" class="status" aria-live="polite">チェック待ち</p>
+			<section id="results" aria-live="polite"></section>
+		</main>
+		<script src="../popup/popup.js"></script>
+	</body>
+</html>
