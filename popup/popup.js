@@ -63,11 +63,11 @@ function renderResults(data) {
     results.innerHTML =
         `<p class="count">検出結果：${data.findings.length}件</p>` +
         data.findings.map(item => `
-      <article class="result">
+    <article class="result">
         <h2>${escapeHtml(item.category)}</h2>
         <p>${escapeHtml(item.reason)}</p>
         <p class="evidence">検出内容：${escapeHtml(item.evidence)}</p>
-      </article>
+    </article>
     `).join("");
 }
 
@@ -76,3 +76,15 @@ function escapeHtml(value) {
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[char]);
 }
+// ページの変化による再検出結果を受け取る
+chrome.runtime.onMessage.addListener((message) => {
+
+    if (message.type === "DARK_PATTERN_UPDATED") {
+        const data = message.data;
+
+        renderResults(data);
+
+        status.textContent =
+            `${data.findings.length}件の可能性を検出しました`;
+    }
+});
