@@ -1,169 +1,146 @@
-
-// JSON-LDから商品情報・在庫情報を取得
+// JSON-LDから商品名と、Offerに記載された在庫情報を取得する。
 function getJsonLdStockInfo() {
-    const products = [];
-    const scripts = document.querySelectorAll(
-        'script[type="application/ld+json"]'
-    );
+	const products = [];
 
-    function collectProducts(data) {
-        if (!data || typeof data !== "object") return;
+	function collect(value) {
+		if (!value || typeof value !== "object") return;
+		if (Array.isArray(value)) {
+			value.forEach(collect);
+			return;
+		}
 
-        if (Array.isArray(data)) {
-            data.forEach(collectProducts);
-            return;
-        }
+		const types = Array.isArray(value["@type"])
+			? value["@type"]
+			: [value["@type"]];
+		if (types.includes("Product")) products.push(value);
 
-        const types = Array.isArray(data["@type"])
-            ? data["@type"]
-            : [data["@type"]];
+		Object.values(value).forEach(child => {
+			if (child && typeof child === "object") collect(child);
+		});
+	}
 
-        if (types.includes("Product")) {
-            products.push(data);
-        }
+	document.querySelectorAll('script[type="application/ld+json"]').forEach(script => {
+		try {
+			collect(JSON.parse(script.textContent));
+		} catch {
+			// 不正なJSON-LDは無視する。
+		}
+	});
 
-        // @graphなどの入れ子も調べる
-        Object.values(data).forEach(value => {
-            if (value && typeof value === "object") {
-                collectProducts(value);
-            }
-        });
-    }
+	return products.map(product => {
+		const offers = Array.isArray(product.offers)
+			? product.offers
+			: [product.offers];
 
-    scripts.forEach(script => {
-        try {
-            const data = JSON.parse(script.textContent);
-            collectProducts(data);
-        } catch (error) {
-            // JSONとして読み取れないデータはスキップ
-        }
-    });
-
-    return products.map(product => {
-        const offers = Array.isArray(product.offers)
-            ? product.offers
-            : [product.offers];
-
-        return {
-            name: product.name || "商品名不明",
-            availability: offers
-                .filter(Boolean)
-                .map(offer => ({
-                    status: offer.availability
-                        ? offer.availability.split("/").pop()
-                        : null,
-                    quantity: offer.inventoryLevel?.value ?? null
-                }))
-        };
-    });
+		return {
+			name: product.name || "",
+			quantities: offers
+				.filter(Boolean)
+				.map(offer => offer.inventoryLevel?.value)
+				.filter(quantity => quantity !== null && quantity !== undefined && quantity !== "" && Number.isFinite(Number(quantity)))
+				.map(Number)
+		};
+	});
 }
 
-
-// JSON-LDの商品情報と画面上の商品を照合
-function matchJsonLdProduct(products) {
-    if (products.length === 1) {
-        return products[0];
-    }
-
-    const heading = document.querySelector("h1")?.textContent
-        ?.trim().toLowerCase();
-
-    const title = document.title.toLowerCase();
-
-    if (!heading && !title) return null;
-
-    const matched = products.filter(product => {
-        const name = product.name.toLowerCase();
-
-        return (
-            (heading && (name.includes(heading) || heading.includes(name))) ||
-            (title && title.includes(name))
-        );
-    });
-
-    return matched.length === 1 ? matched[0] : null;
+function normalizeProductName(value) {
+	return (value || "").toLowerCase().replace(/\s+/g, "").trim();
 }
 
+function matchJsonLdProduct(products, productName) {
+	const target = normalizeProductName(productName);
+	if (!target) return products.length === 1 ? products[0] : null;
 
-// 希少性：在庫の少なさを強調する表示
+	const matches = products.filter(product => {
+		const name = normalizeProductName(product.name);
+		return name && (name === target || name.includes(target) || target.includes(name));
+	});
+	return matches.length === 1 ? matches[0] : null;
+}
+
+function getScarcityMethod(text) {
+	if (/only\s*\d+\s*(left|remaining)/i.test(text)) return "英語の残数表示";
+	if (/low\s*stock|limited\s*stock/i.test(text)) return "英語の在庫僅少表示";
+	if (/残り\s*(?:あと\s*)?\d+|あと\s*\d+|残室\s*\d+/i.test(text)) return "具体的な残数表示";
+	return "在庫僅少を示す表現";
+}
+
+function getDisplayedQuantity(text) {
+	const match = text.match(/(?:残り\s*(?:あと\s*)?|あと\s*|残室\s*|only\s*)(\d+)/i);
+	return match ? Number(match[1]) : null;
+}
+
+function getProductName(element) {
+	const container = element.closest("article, .product-card, [itemtype*='Product']");
+	return container?.querySelector("h1, h2, h3, [itemprop='name']")?.textContent.trim() || "";
+}
+
+function makeFinding({ category, method, productName, pageText, reason, jsonLdQuantity, displayedQuantity }) {
+	return {
+		category,
+		method,
+		productName: productName || "商品名を特定できません",
+		pageText,
+		reason,
+		...(jsonLdQuantity != null ? { jsonLdQuantity } : {}),
+		...(displayedQuantity != null ? { displayedQuantity } : {})
+	};
+}
+
+// 一致する数量表示は除外。不一致なら警告し、照合できない場合は表現の検出を返す。
 function detectScarcity() {
-    const findings = [];
+	const findings = [];
+	const stockPattern = /残り\s*(?:あと\s*)?\d+\s*(?:点|個|本|台|枚|件|室|席|名|組|箱|セット)|あと\s*\d+\s*(?:点|個|本|台|枚|件|室|席|名|組|箱|セット)|残室\s*\d+\s*(?:室)?|残りわずか|在庫\s*(?:わずか|僅少)|品薄|only\s*\d+\s*(?:left|remaining)|low\s*stock|limited\s*stock/i;
+	const elements = [...document.querySelectorAll("body *")].filter(element => {
+		const text = element.innerText?.trim();
+		if (!text || !stockPattern.test(text)) return false;
+		const style = getComputedStyle(element);
+		return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+	});
+	const leafElements = elements.filter(element =>
+		!elements.some(other => other !== element && element.contains(other))
+	);
+	const jsonLdProducts = getJsonLdStockInfo();
 
-    const stockPattern =
-        /残り\s*(?:あと\s*)?\d+\s*(?:点|個|本|台|枚|件|室|席|名|組|箱|セット)|あと\s*\d+\s*(?:点|個|本|台|枚|件|室|席|名|組|箱|セット)|残室\s*\d+\s*(?:室)?|残りわずか|在庫\s*(?:わずか|僅少)|品薄|only\s*\d+\s*(?:left|remaining)|low\s*stock|limited\s*stock/i;
+	for (const element of leafElements) {
+		const text = element.innerText.trim().replace(/\s+/g, " ");
+		const match = text.match(stockPattern);
+		if (!match) continue;
 
-    // 画面上の表示を取得
-    const allElements = [...document.querySelectorAll("body *")];
+		const pageText = match[0];
+		const displayedQuantity = getDisplayedQuantity(pageText);
+		const productName = getProductName(element);
+		const jsonLdProduct = matchJsonLdProduct(jsonLdProducts, productName);
+		const quantities = jsonLdProduct
+			? [...new Set(jsonLdProduct.quantities)]
+			: [];
 
-    const stockElements = allElements.filter(element => {
-        const text = element.innerText?.trim();
+		// JSON-LDの商品在庫数と表示残数を比較できる場合だけ判定する。
+		if (displayedQuantity != null && quantities.length === 1) {
+			const jsonLdQuantity = quantities[0];
+			if (displayedQuantity === jsonLdQuantity) continue;
 
-        if (!text || !stockPattern.test(text)) {
-            return false;
-        }
+			findings.push(makeFinding({
+				category: "在庫数と違う",
+				method: getScarcityMethod(pageText),
+				productName,
+				pageText,
+				displayedQuantity,
+				jsonLdQuantity,
+				reason: `ページ上の表示から読み取った残数は${displayedQuantity}、商品名が一致するJSON-LDの在庫数は${jsonLdQuantity}です。数が一致していません。`
+			}));
+			continue;
+		}
 
-        const style = getComputedStyle(element);
+		findings.push(makeFinding({
+			category: "希少性表現あり",
+			method: getScarcityMethod(pageText),
+			productName,
+			pageText,
+			displayedQuantity,
+			reason: "在庫の少なさを示す表示を検出しましたが、比較できる商品別のJSON-LD在庫数がないため、正誤は照合できません。"
+		}));
+	}
 
-        if (
-            style.display === "none" ||
-            style.visibility === "hidden" ||
-            element.getClientRects().length === 0
-        ) {
-            return false;
-        }
-
-        return true;
-    });
-
-    // 親要素と子要素の重複検出を防ぐ
-    const filteredStockElements = stockElements.filter(element => {
-        return !stockElements.some(other =>
-            other !== element && element.contains(other)
-        );
-    });
-
-    // JSON-LDから在庫情報を取得
-    const jsonLdProducts = getJsonLdStockInfo();
-    const matchedProduct = matchJsonLdProduct(jsonLdProducts);
-
-    // 画面表示とJSON-LDを照合
-    for (const element of filteredStockElements) {
-        const text = element.innerText.trim().replace(/\s+/g, " ");
-        const match = text.match(stockPattern);
-
-        if (!match) continue;
-
-        let verification = "JSON-LDの在庫情報を確認できません。";
-        let reason = "在庫の少なさを強調する表現を検出しました。実際の在庫状況は確認できません。";
-
-        if (matchedProduct && matchedProduct.availability.length > 0) {
-            const statuses = matchedProduct.availability
-                .map(offer => offer.status)
-                .filter(Boolean);
-
-            if (statuses.includes("OutOfStock") || statuses.includes("SoldOut")) {
-                verification = "JSON-LDでは在庫切れと表示されています。";
-                reason = "画面上では在庫があるように表示されていますが、構造化データでは在庫切れとなっています。情報に矛盾がある可能性があります。";
-
-            } else if (
-                statuses.includes("InStock") ||
-                statuses.includes("LimitedAvailability")
-            ) {
-                verification = `JSON-LDの在庫状態：${statuses.join(", ")}`;
-                reason = "構造化データ上では在庫がある状態です。ただし、具体的な在庫数量までは確認できません。";
-
-            } else {
-                verification = `JSON-LDの在庫状態：${statuses.join(", ")}`;
-                reason = "在庫情報は取得できましたが、画面表示との一致は判断できません。";
-            }
-        }
-
-        findings.push({
-            category: "希少性を強調する表示",
-            reason,
-            evidence: `${match[0]} / ${verification}`
-        });
-    }
-
-    return findings;
+	return findings;
 }

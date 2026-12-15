@@ -40,7 +40,7 @@ button.addEventListener("click", async () => {
         if (!data) throw new Error("分析結果を取得できませんでした。");
 
         renderResults(data);
-        status.textContent = `${data.findings.length}件の可能性を検出しました`;
+        status.textContent = `${data.findings.length}件を検出しました`;
     } catch (error) {
         status.textContent = "チェックできませんでした";
         results.innerHTML = `<p class="empty">${escapeHtml(error.message || "エラーが発生しました。")}</p>`;
@@ -63,12 +63,25 @@ function renderResults(data) {
     results.innerHTML =
         `<p class="count">検出結果：${data.findings.length}件</p>` +
         data.findings.map(item => `
-    <article class="result">
-        <h2>${escapeHtml(item.category)}</h2>
-        <p>${escapeHtml(item.reason)}</p>
-        <p class="evidence">検出内容：${escapeHtml(item.evidence)}</p>
-    </article>
-    `).join("");
+            <article class="result">
+                <h2>${escapeHtml(item.category)}</h2>
+                <dl class="finding-details">
+                    <dt>検出方法</dt>
+                    <dd>${escapeHtml(item.method || "—")}</dd>
+                    <dt>対象商品</dt>
+                    <dd>${escapeHtml(item.productName || "商品名を特定できません")}</dd>
+                    <dt>ページ上の表示</dt>
+                    <dd>「${escapeHtml(item.pageText || "—")}」</dd>
+                    ${item.category === "在庫数と違う" ? `
+                        <dt>ページ表示の数</dt>
+                        <dd>${escapeHtml(item.displayedQuantity)}</dd>
+                        <dt>JSON-LD在庫数</dt>
+                        <dd>${escapeHtml(item.jsonLdQuantity)}</dd>
+                    ` : ""}
+                </dl>
+                <p class="result-reason">${escapeHtml(item.reason)}</p>
+            </article>
+        `).join("");
 }
 
 function escapeHtml(value) {
@@ -84,7 +97,6 @@ chrome.runtime.onMessage.addListener((message) => {
 
         renderResults(data);
 
-        status.textContent =
-            `${data.findings.length}件の可能性を検出しました`;
+        status.textContent = `${data.findings.length}件を検出しました`;
     }
 });
