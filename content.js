@@ -8,7 +8,8 @@
             ...detectScarcity(),
             ...detectUrgency(),
             ...detectMisleadingPrice(),
-            ...detectHiddenCost()
+            ...detectHiddenCost(),
+            ...detectCheckbox()
         ];
 
         return {
@@ -36,7 +37,7 @@
                 chrome.runtime.sendMessage({
                     type: "DARK_PATTERN_UPDATED",
                     data: data
-                }).catch(() => {});
+                }).catch(() => { });
 
             }, 300);
         });

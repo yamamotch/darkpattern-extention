@@ -301,29 +301,7 @@ function detectUrgency() {
         });
     }
 
-    // 2：期限らしい名前のlocalStorage値を手掛かりとして検出
-    try {
-        for (let index = 0; index < localStorage.length; index += 1) {
-            const name = localStorage.key(index);
-            if (!name || !/(timer|countdown|deadline|expiry|expire)/i.test(name)) {
-                continue;
-            }
-
-            const value = localStorage.getItem(name) || "";
-            if (!/^\d{10,13}$/.test(value)) continue;
-
-            addFinding(
-                `storage:${name}`,
-                "保存された期限値の可能性",
-                "タイマーや期限に関連する名前の値がlocalStorageにあります。",
-                `${name} = ${value}`
-            );
-        }
-    } catch {
-        // ストレージにアクセスできないページでは、この手掛かりを省略
-    }
-
-    // 3：再読み込みは検出するが、前後の値がないためリセットは断定しない
+    // 再読み込みは検出するが、前後の値がないためリセットは断定しない
     const navigation = performance.getEntriesByType("navigation")[0];
 
     if (navigation?.type === "reload" && findCandidates().length > 0) {
