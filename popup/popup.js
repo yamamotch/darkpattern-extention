@@ -117,14 +117,14 @@ function escapeHtml(value) {
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[char]);
 }
-// ページの変化による再検出結果を受け取る
-chrome.runtime.onMessage.addListener((message) => {
+// // ページの変化による再検出結果を受け取る
+// chrome.runtime.onMessage.addListener((message) => {
 
-    if (message.type === "DARK_PATTERN_UPDATED") {
-        const data = message.data;
+//     if (message.type === "DARK_PATTERN_UPDATED") {
+//         const data = message.data;
 
-        renderResults(data);
+//         renderResults(data);
 
-        status.textContent = `${data.findings.length}件を検出しました`;
-    }
-});
+//         status.textContent = `${data.findings.length}件を検出しました`;
+//     }
+// });
