@@ -51,37 +51,65 @@ button.addEventListener("click", async () => {
 
 function renderResults(data) {
     if (data.error) {
-        results.innerHTML = `<p class="empty">${escapeHtml(data.error)}</p>`;
+        results.innerHTML =
+            `<p class="empty">${escapeHtml(data.error)}</p>`;
         return;
     }
 
     if (!data.findings.length) {
-        results.innerHTML = `<p class="empty">今回のルールでは、該当する表示は見つかりませんでした。</p>`;
+        results.innerHTML =
+            `<p class="empty">今回のルールでは、該当する表示は見つかりませんでした。</p>`;
         return;
     }
 
     results.innerHTML =
         `<p class="count">検出結果：${data.findings.length}件</p>` +
-        data.findings.map(item => `
-            <article class="result">
-                <h2>${escapeHtml(item.category)}</h2>
-                <dl class="finding-details">
+        data.findings.map(item => {
+            const rows = [];
+
+            if (item.method) {
+                rows.push(`
                     <dt>検出方法</dt>
-                    <dd>${escapeHtml(item.method || "—")}</dd>
+                    <dd>${escapeHtml(item.method)}</dd>
+                `);
+            }
+
+            if (item.productName) {
+                rows.push(`
                     <dt>対象商品</dt>
-                    <dd>${escapeHtml(item.productName || "商品名を特定できません")}</dd>
-                    <dt>ページ上の表示</dt>
-                    <dd>「${escapeHtml(item.pageText || "—")}」</dd>
-                    ${item.category === "在庫数と違う" ? `
-                        <dt>ページ表示の数</dt>
-                        <dd>${escapeHtml(item.displayedQuantity)}</dd>
-                        <dt>JSON-LD在庫数</dt>
-                        <dd>${escapeHtml(item.jsonLdQuantity)}</dd>
-                    ` : ""}
-                </dl>
-                <p class="result-reason">${escapeHtml(item.reason)}</p>
-            </article>
-        `).join("");
+                    <dd>${escapeHtml(item.productName)}</dd>
+                `);
+            }
+
+            const evidence = item.pageText || item.evidence;
+            if (evidence) {
+                rows.push(`
+                    <dt>${item.pageText ? "ページ上の表示" : "検出内容"}</dt>
+                    <dd>「${escapeHtml(evidence)}」</dd>
+                `);
+            }
+
+            if (item.category === "在庫数と違う") {
+                rows.push(`
+                    <dt>ページ表示の数</dt>
+                    <dd>${escapeHtml(item.displayedQuantity)}</dd>
+                    <dt>JSON-LD在庫数</dt>
+                    <dd>${escapeHtml(item.jsonLdQuantity)}</dd>
+                `);
+            }
+
+            return `
+                <article class="result">
+                    <h2>${escapeHtml(item.category || "検出結果")}</h2>
+                    <dl class="finding-details">
+                        ${rows.join("")}
+                    </dl>
+                    <p class="result-reason">
+                        ${escapeHtml(item.reason || "")}
+                    </p>
+                </article>
+            `;
+        }).join("");
 }
 
 function escapeHtml(value) {
